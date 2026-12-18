@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "data:build": "node scripts/build-champions-data.mjs"
   },
   "dependencies": {
     "@smogon/calc": "^0.12.0",

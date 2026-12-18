@@ -5,6 +5,7 @@ import {
   StatDuelMetric,
   TermDisplay,
 } from '../types/calcademy';
+import { SPECIES_BY_ID, TERMS_ES } from './championsRoster';
 
 export interface TypeStyle {
   hex: string;
@@ -39,19 +40,31 @@ export const NATURE_INFO: Record<
   NatureName,
   { up?: 'atk' | 'def' | 'spa' | 'spd' | 'spe'; down?: 'atk' | 'def' | 'spa' | 'spd' | 'spe'; es: string }
 > = {
-  Serious: { es: 'Seria' },
-  Adamant: { up: 'atk', down: 'spa', es: 'Firme' },
-  Jolly: { up: 'spe', down: 'spa', es: 'Alegre' },
-  Modest: { up: 'spa', down: 'atk', es: 'Modesta' },
-  Timid: { up: 'spe', down: 'atk', es: 'Miedosa' },
-  Bold: { up: 'def', down: 'atk', es: 'Osada' },
-  Calm: { up: 'spd', down: 'atk', es: 'Serena' },
-  Impish: { up: 'def', down: 'spa', es: 'Agitada' },
-  Careful: { up: 'spd', down: 'spa', es: 'Cauta' },
+  Hardy: { es: 'Fuerte' },
+  Lonely: { up: 'atk', down: 'def', es: 'Huraña' },
   Brave: { up: 'atk', down: 'spe', es: 'Audaz' },
-  Quiet: { up: 'spa', down: 'spe', es: 'Mansa' },
+  Adamant: { up: 'atk', down: 'spa', es: 'Firme' },
+  Naughty: { up: 'atk', down: 'spd', es: 'Pícara' },
+  Bold: { up: 'def', down: 'atk', es: 'Osada' },
+  Docile: { es: 'Dócil' },
   Relaxed: { up: 'def', down: 'spe', es: 'Plácida' },
+  Impish: { up: 'def', down: 'spa', es: 'Agitada' },
+  Lax: { up: 'def', down: 'spd', es: 'Floja' },
+  Timid: { up: 'spe', down: 'atk', es: 'Miedosa' },
+  Hasty: { up: 'spe', down: 'def', es: 'Activa' },
+  Serious: { es: 'Seria' },
+  Jolly: { up: 'spe', down: 'spa', es: 'Alegre' },
+  Naive: { up: 'spe', down: 'spd', es: 'Ingenua' },
+  Modest: { up: 'spa', down: 'atk', es: 'Modesta' },
+  Mild: { up: 'spa', down: 'def', es: 'Afable' },
+  Quiet: { up: 'spa', down: 'spe', es: 'Mansa' },
+  Bashful: { es: 'Tímida' },
+  Rash: { up: 'spa', down: 'spd', es: 'Alocada' },
+  Calm: { up: 'spd', down: 'atk', es: 'Serena' },
+  Gentle: { up: 'spd', down: 'def', es: 'Amable' },
   Sassy: { up: 'spd', down: 'spe', es: 'Grosera' },
+  Careful: { up: 'spd', down: 'spa', es: 'Cauta' },
+  Quirky: { es: 'Rara' },
 };
 
 export const STAT_LABELS: Record<StatDuelMetric, { en: string; es: string; shortEn: string; shortEs: string }> = {
@@ -242,32 +255,26 @@ export function formatTerm(
   return esOfficial;
 }
 
+// Official Spanish names come from the generated data (PokeAPI); the hand-written
+// tables above only fill gaps.
 export function formatItem(item: string, lang: Language, termDisplay: TermDisplay): string {
-  const es = ITEM_ES[item] ?? item;
+  const es = TERMS_ES.items[item] ?? ITEM_ES[item] ?? item;
   return formatTerm(item, es, lang, termDisplay);
 }
 
 export function formatAbility(ability: string, lang: Language, termDisplay: TermDisplay): string {
-  const es = ABILITY_ES[ability] ?? ability;
+  const es = TERMS_ES.abilities[ability] ?? ABILITY_ES[ability] ?? ability;
   return formatTerm(ability, es, lang, termDisplay);
 }
 
 export function formatMove(move: string, lang: Language, termDisplay: TermDisplay): string {
-  const es = MOVE_ES[move] ?? move;
+  const es = TERMS_ES.moves[move] ?? MOVE_ES[move] ?? move;
   return formatTerm(move, es, lang, termDisplay);
 }
 
 export function formatSpeciesName(id: string, lang: Language): string {
-  if (lang === 'en') return id;
-  if (id === 'Arcanine-Hisui') return 'Arcanine de Hisui';
-  if (id === 'Ninetales-Alola') return 'Ninetales de Alola';
-  if (id === 'Rotom-Wash') return 'Rotom Lavado';
-  if (id === 'Ursaluna-Bloodmoon') return 'Ursaluna Luna Carmesí';
-  if (id === 'Indeedee-F') return 'Indeedee ♀';
-  if (id === 'Tatsugiri-Curly-Mega') return 'Mega-Tatsugiri';
-  if (id === 'Charizard-Mega-Y') return 'Mega-Charizard Y';
-  if (id.endsWith('-Mega')) return `Mega-${id.replace('-Mega', '')}`;
-  return id;
+  if (lang === 'en') return id === 'Aegislash-Shield' ? 'Aegislash' : id;
+  return SPECIES_BY_ID[id]?.nameEs ?? id;
 }
 
 export function formatNature(nature: NatureName, lang: Language): string {
@@ -355,7 +362,7 @@ export const UI_STRINGS: Record<Language, Record<string, string>> = {
     setupMode: 'Mode',
     modeClassic: 'Classic (10)',
     modeStreak: 'Streak',
-    modeBlitz: 'Blitz 60s',
+    modeBlitz: 'Blitz',
     setupLayer: 'Knowledge Layer',
     layerL1: 'Base',
     layerL1Desc: 'Base stats & types only',
@@ -364,6 +371,28 @@ export const UI_STRINGS: Record<Language, Record<string, string>> = {
     layerL3: 'In-Battle',
     layerL3Desc: 'Tailwind, Trick Room, Intimidate & stages',
     setupDifficulty: 'Difficulty',
+    setupLayerHelp: 'What is in play: base stats, full builds, or battle effects.',
+    setupDifficultyHelp: 'How close the calls are, how long you get, and how much a right answer pays.',
+    diffRuleStat_easy: 'Gaps of 15%+',
+    diffRuleStat_standard: '4–22% apart',
+    diffRuleStat_hard: 'Within 8%, ties count',
+    diffRuleKo_easy: 'Clear KO or survive',
+    diffRuleKo_standard: 'Adds Roll answers',
+    diffRuleKo_hard: 'More rolls & close calls, hurt targets',
+    diffRuleTurn_easy: 'Speeds 10+ apart',
+    diffRuleTurn_standard: 'Speeds 3+ apart',
+    diffRuleTurn_hard: 'Near-ties & speed ties',
+    diffRuleType_easy: 'Single-type targets',
+    diffRuleType_standard: 'Any target',
+    diffRuleType_hard: 'Mostly ×4, ×¼, ×0 & ability tricks',
+    diffRuleMeta_easy: 'Usage gaps of 8+ pts',
+    diffRuleMeta_standard: '3–15 pt gaps',
+    diffRuleMeta_hard: 'Within 4 pts',
+    diffTimerPerQuestion: '{s} s per question',
+    diffTimerRound: '{s} s round',
+    diffTimerOff: 'No timer',
+    diffPoints: 'Points ×{mult}',
+    metaDuelHintProxy: 'Reg {source} usage · Smogon {month} · {cutoff}+ (M-D stats arrive in January)',
     diffEasy: 'Easy',
     diffStandard: 'Standard',
     diffHard: 'Hard',
@@ -479,9 +508,9 @@ export const UI_STRINGS: Record<Language, Record<string, string>> = {
     stepLang: 'Choose your language',
     stepReg: 'Which regulation do you play?',
     stepDiff: 'Pick your starting tier',
-    diffEasySub: 'Base stats & clear-cut calcs',
-    diffStandardSub: 'Built Champions SP sets (recommended)',
-    diffHardSub: 'In-battle modifiers, tight speed ties & rolls',
+    diffEasySub: 'Big gaps, clear calls, 20 s per question',
+    diffStandardSub: 'Close calls, 14 s, points ×1.25 (recommended)',
+    diffHardSub: 'Near-ties & rolls, 9 s, points ×1.5',
     enterCalcademy: 'Enter Calcademy',
   },
   es: {
@@ -511,7 +540,7 @@ export const UI_STRINGS: Record<Language, Record<string, string>> = {
     setupMode: 'Modo',
     modeClassic: 'Clásico (10)',
     modeStreak: 'Racha',
-    modeBlitz: 'Relámpago 60 s',
+    modeBlitz: 'Relámpago',
     setupLayer: 'Capa de conocimiento',
     layerL1: 'Base',
     layerL1Desc: 'Solo estadísticas base y tipos',
@@ -520,6 +549,28 @@ export const UI_STRINGS: Record<Language, Record<string, string>> = {
     layerL3: 'En combate',
     layerL3Desc: 'Viento Afín, Espacio Raro, Intimidación y cambios',
     setupDifficulty: 'Dificultad',
+    setupLayerHelp: 'Qué entra en juego: stats base, sets completos o efectos de combate.',
+    setupDifficultyHelp: 'Lo ajustadas que son las preguntas, el tiempo que tienes y cuánto puntúa acertar.',
+    diffRuleStat_easy: 'Diferencias del 15 %+',
+    diffRuleStat_standard: 'Entre 4 y 22 %',
+    diffRuleStat_hard: 'Dentro del 8 %, hay empates',
+    diffRuleKo_easy: 'KO o aguante claros',
+    diffRuleKo_standard: 'Añade respuestas Roll',
+    diffRuleKo_hard: 'Más rolls y casos al límite, rivales tocados',
+    diffRuleTurn_easy: 'Velocidades a 10+',
+    diffRuleTurn_standard: 'Velocidades a 3+',
+    diffRuleTurn_hard: 'Casi empates y empates',
+    diffRuleType_easy: 'Rivales de un solo tipo',
+    diffRuleType_standard: 'Cualquier rival',
+    diffRuleType_hard: 'Sobre todo ×4, ×¼, ×0 y habilidades',
+    diffRuleMeta_easy: 'Diferencias de 8+ puntos',
+    diffRuleMeta_standard: 'De 3 a 15 puntos',
+    diffRuleMeta_hard: 'Dentro de 4 puntos',
+    diffTimerPerQuestion: '{s} s por pregunta',
+    diffTimerRound: 'Ronda de {s} s',
+    diffTimerOff: 'Sin tiempo',
+    diffPoints: 'Puntos ×{mult}',
+    metaDuelHintProxy: 'Uso de Reg {source} · Smogon {month} · {cutoff}+ (los datos de M-D llegan en enero)',
     diffEasy: 'Fácil',
     diffStandard: 'Estándar',
     diffHard: 'Difícil',
@@ -625,9 +676,9 @@ export const UI_STRINGS: Record<Language, Record<string, string>> = {
     stepLang: 'Elige tu idioma',
     stepReg: '¿Qué reglamento juegas?',
     stepDiff: 'Elige tu nivel inicial',
-    diffEasySub: 'Stats base y calcs claros',
-    diffStandardSub: 'Sets reales con SP de Champions (recomendado)',
-    diffHardSub: 'Modificadores en combate, empates y rolls',
+    diffEasySub: 'Diferencias grandes, 20 s por pregunta',
+    diffStandardSub: 'Preguntas ajustadas, 14 s, puntos ×1,25 (recomendado)',
+    diffHardSub: 'Casi empates y rolls, 9 s, puntos ×1,5',
     enterCalcademy: 'Entrar en Calcademy',
   },
 };

@@ -13,7 +13,7 @@ import {
   StatDuelQuestion,
   TermDisplay,
 } from '../../types/calcademy';
-import { ItemIcon, PokemonArtwork } from '../PokemonArtwork';
+import { artPx, ItemIcon, PokemonArtwork } from '../PokemonArtwork';
 import { TypeBadge } from '../TypeBadge';
 
 interface StatDuelViewProps {
@@ -141,7 +141,7 @@ export const StatDuelView: React.FC<StatDuelViewProps> = ({
           )}
         </div>
 
-        <div className="sprite-platform" style={{ width: 106, height: 76, margin: '4px 0' }}>
+        <div className="sprite-platform" style={{ width: artPx(106), height: artPx(76), margin: '4px 0' }}>
           <PokemonArtwork
             homeId={p.species.homeId}
             name={formatSpeciesName(p.species.id, lang)}

@@ -28,6 +28,8 @@ interface GameShellProps {
   shakeScreen?: boolean;
   onQuit: () => void;
   children: React.ReactNode;
+  /** Timer bar shown right on top of the question, so time sits next to what it counts. */
+  hud?: React.ReactNode;
   belowScreen?: React.ReactNode;
 }
 
@@ -50,12 +52,14 @@ export const GameShell: React.FC<GameShellProps> = ({
   shakeScreen = false,
   onQuit,
   children,
+  hud,
   belowScreen,
 }) => {
   const allowMotion = rotomReactions === 'full';
 
   return (
-    <div className={`dex-shell-root inset-${insetTheme}`}>
+    // .is-game locks the round to the viewport: only the question screen scrolls.
+    <div className={`dex-shell-root is-game inset-${insetTheme}`}>
       <div className="dex-device wide-desktop">
         {/* Top bar + LEDs */}
         <div className="dex-top-zone">
@@ -75,7 +79,7 @@ export const GameShell: React.FC<GameShellProps> = ({
               </div>
             </div>
             <div className="game-topbar-right">
-              <span className="mult-pill">×{multiplier.toFixed(1)}</span>
+              <span className="mult-pill">×{formatNumber(Math.round(multiplier * 100) / 100, lang)}</span>
               <span className="score-readout">{formatNumber(score, lang)}</span>
             </div>
           </header>
@@ -123,10 +127,11 @@ export const GameShell: React.FC<GameShellProps> = ({
 
         {/* Right column: Inset Screen + Below Screen Hardware Controls */}
         <div className="dex-right-col">
+          {hud}
           <main className={`inset-screen ${shakeScreen && allowMotion ? 'shake' : ''}`}>
             {children}
           </main>
-          {belowScreen}
+          {belowScreen && <div className="below-screen">{belowScreen}</div>}
         </div>
       </div>
     </div>

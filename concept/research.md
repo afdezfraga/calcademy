@@ -26,9 +26,11 @@ Research done on 16 Dec 2026. Each fact carries a confidence level. Anything mar
 | Reg | Dates | What changed | Notes |
 |---|---|---|---|
 | **M-A** | 8 Apr – 17 Jun 2026 | First Champions ruleset. No Legendary, Restricted or Mythical Pokémon. A limited set of Megas | First event: Indianapolis Regional, 29–31 May 2026 |
-| **M-B** | 17 Jun – 2 Sep 2026 (some sources say 9 Sep) | Same restrictions as M-A | Format of the **2026 World Championships** |
+| **M-B** | 17 Jun – 2 Sep 2026 (some sources say 9 Sep) | Same restrictions as M-A. Champions 1.1.0 added 22 Pokémon (incl. **Gholdengo, Grimmsnarl, Annihilape, Metagross**) and 16 Megas (incl. **Staraptor, Raichu X/Y, Swampert, Metagross**), plus items such as **Life Orb** | Format of the **2026 World Championships** |
 | **M-C** | 9 Sep – 2 Dec 2026 | About 23 new Pokémon (sources say 23–26), **6 new Megas, 12 new held items** | Las Vegas Regional (5–6 Dec 2026) was played in M-C as an exception |
 | **M-D** | **2 Dec 2026 – 3 Mar 2027 (current)** | About 24 new Pokémon, incl. **Heatran, Dondozo, Tatsugiri**. New Megas: **Latias, Latios, Heatran, Tatsugiri** | Ranked Season M-9. Santiago Regional, 27–28 Feb 2027 |
+
+Roster per regulation verified in Dec 2026 against Pokémon Showdown's Champions legality data at a commit inside each regulation. The app's data is built from it by `scripts/build-champions-data.mjs` (M-A 272, M-B 310, M-C 341, M-D 368 distinct Pokémon, Megas included). Not in Champions at all, so never in any pool: Ursaluna (both forms), Amoonguss, Porygon2. The Regis arrive in M-D.
 
 **What this means for the product**
 - **Each pool contains the previous one** (each regulation adds to the last). A regulation is therefore a *filter over a growing pool*, plus that regulation's own usage data and item list. It is a data pack, not code.

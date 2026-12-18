@@ -9,7 +9,7 @@ import {
   tr,
 } from '../../data/locales';
 import { KoOrNotQuestion, Language, TermDisplay } from '../../types/calcademy';
-import { ItemIcon, PokemonArtwork } from '../PokemonArtwork';
+import { artPx, ItemIcon, PokemonArtwork } from '../PokemonArtwork';
 import { TypeBadge } from '../TypeBadge';
 
 interface KoOrNotViewProps {
@@ -223,7 +223,7 @@ export const KoOrNotView: React.FC<KoOrNotViewProps> = ({
             position: 'relative',
           }}
         >
-          <div className="sprite-platform" style={{ width: 120, height: 84 }}>
+          <div className="sprite-platform" style={{ width: artPx(120), height: artPx(84) }}>
             <PokemonArtwork
               homeId={defender.homeId}
               name={formatSpeciesName(defender.id, lang)}
@@ -263,7 +263,7 @@ export const KoOrNotView: React.FC<KoOrNotViewProps> = ({
               {badgeLabel}
             </span>
           )}
-          <div className="sprite-platform" style={{ width: 120, height: 84 }}>
+          <div className="sprite-platform" style={{ width: artPx(120), height: artPx(84) }}>
             <PokemonArtwork
               homeId={attacker.homeId}
               name={formatSpeciesName(attacker.id, lang)}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link2, Play, X } from 'lucide-react';
 import { STAT_LABELS, tr } from '../data/locales';
 import { GAME_CATALOG } from '../data/regulations';
+import { DIFFICULTY_PROFILES, DIFFICULTY_RULE_KEY } from '../engine/difficulty';
 import { randomSeedNonce } from '../engine/prng';
 import { buildChallengeUrl } from '../state/storage';
 import {
@@ -202,6 +203,9 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
             >
               {tr(lang, 'setupLayer')}
             </div>
+            <div style={{ fontSize: 12, color: '#4E6072', margin: '-2px 0 6px' }}>
+              {tr(lang, 'setupLayerHelp')}
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               {(['L1', 'L2', 'L3'] as KnowledgeLayer[]).map((l) => (
                 <button
@@ -249,30 +253,66 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
           >
             {tr(lang, 'setupDifficulty')}
           </div>
+          <div style={{ fontSize: 12, color: '#4E6072', margin: '-2px 0 6px' }}>
+            {tr(lang, 'setupDifficultyHelp')}
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-            {(['easy', 'standard', 'hard'] as Difficulty[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDifficulty(d)}
-                style={{
-                  padding: '8px',
-                  borderRadius: 12,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 700,
-                  fontSize: 13,
-                  border: difficulty === d ? '2px solid #0A6FA0' : '1.5px solid #C6D5E2',
-                  background: difficulty === d ? '#EAF2F7' : '#FFFFFF',
-                  color: difficulty === d ? '#0A6FA0' : '#14212E',
-                }}
-              >
-                {d === 'easy'
-                  ? tr(lang, 'diffEasy')
-                  : d === 'standard'
-                  ? tr(lang, 'diffStandard')
-                  : tr(lang, 'diffHard')}
-              </button>
-            ))}
+            {(['easy', 'standard', 'hard'] as Difficulty[]).map((d) => {
+              const profile = DIFFICULTY_PROFILES[d];
+              const isBlitzRound = gameId === 'type-blitz' || mode === 'blitz';
+              const timerLine = isBlitzRound
+                ? tr(lang, 'diffTimerRound', { s: profile.blitzSeconds })
+                : settings.timerEnabled
+                ? tr(lang, 'diffTimerPerQuestion', { s: profile.questionSeconds })
+                : tr(lang, 'diffTimerOff');
+              const mult = lang === 'es'
+                ? String(profile.pointsMultiplier).replace('.', ',')
+                : String(profile.pointsMultiplier);
+              const selected = difficulty === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDifficulty(d)}
+                  aria-pressed={selected}
+                  style={{
+                    padding: '8px',
+                    borderRadius: 12,
+                    textAlign: 'left',
+                    border: selected ? '2px solid #0A6FA0' : '1.5px solid #C6D5E2',
+                    background: selected ? '#EAF2F7' : '#FFFFFF',
+                    color: '#14212E',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontWeight: 700,
+                      fontSize: 13,
+                      color: selected ? '#0A6FA0' : '#14212E',
+                    }}
+                  >
+                    {d === 'easy'
+                      ? tr(lang, 'diffEasy')
+                      : d === 'standard'
+                      ? tr(lang, 'diffStandard')
+                      : tr(lang, 'diffHard')}
+                  </span>
+                  <span style={{ fontSize: 11, color: '#4E6072', lineHeight: 1.3 }}>
+                    {tr(lang, `${DIFFICULTY_RULE_KEY[gameId]}_${d}`)}
+                  </span>
+                  <span style={{ fontSize: 11, color: '#4E6072', lineHeight: 1.3 }}>
+                    {timerLine}
+                  </span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: '#0A6FA0', lineHeight: 1.3 }}>
+                    {tr(lang, 'diffPoints', { mult })}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

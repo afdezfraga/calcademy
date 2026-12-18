@@ -1,10 +1,24 @@
-import { calculate, Field, Generations, Move, Pokemon, Side } from '@smogon/calc';
+import { calculate, Field, Generations, Move, Pokemon, Side, toID } from '@smogon/calc';
 import { NATURE_INFO } from '../data/locales';
 import { FieldModifiers, MoveDef, SetDef, SpeciesDef } from '../types/calcademy';
-import { calcChampionsHp, spSpreadToEvs } from './stats';
 import { getEffectiveMultiplier, formatMult } from './typeChart';
 
-const gen9 = Generations.get(9);
+// The calc's Champions generation: Lv 50, Stat Points instead of EVs/IVs, and
+// Champions move changes (e.g. Psyshield Bash 90 BP). Its data predates some M-D
+// arrivals (Regis, Mega Heatran...), so those borrow their Scarlet/Violet entry.
+const champions = Generations.get(0);
+const sv = Generations.get(9);
+
+function speciesOverrides(id: string) {
+  return champions.species.get(toID(id)) ? undefined : sv.species.get(toID(id));
+}
+
+function championsMove(name: string): Move {
+  const overrides = champions.moves.get(toID(name)) ? undefined : sv.moves.get(toID(name));
+  return new Move(champions, name, overrides ? { overrides } : undefined);
+}
+
+const NO_SP = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
 
 export interface DamageCalcOutput {
   minDamage: number;
@@ -42,40 +56,28 @@ export function computeChampionsDamage(params: {
     layer = 'L2',
   } = params;
 
-  const atkEvs =
-    layer === 'L1'
-      ? { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }
-      : spSpreadToEvs(attackerSet.sp);
-  const defEvs =
-    layer === 'L1'
-      ? { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }
-      : spSpreadToEvs(defenderSet.sp);
-
-  const atkPokemon = new Pokemon(gen9, attacker.id, {
-    level: 50,
+  // In the Champions generation `evs` are Stat Points (0–32 each).
+  const atkPokemon = new Pokemon(champions, attacker.id, {
     nature: layer === 'L1' ? 'Serious' : attackerSet.nature,
-    evs: atkEvs,
+    evs: layer === 'L1' ? NO_SP : attackerSet.sp,
     item: layer === 'L1' ? undefined : attackerSet.item,
     ability: layer === 'L1' ? attacker.abilities[0] : attackerSet.ability,
     boosts: field.intimidate && move.category === 'Physical' ? { atk: -1 } : undefined,
+    overrides: speciesOverrides(attacker.id),
   });
 
-  const maxHp =
-    layer === 'L1'
-      ? calcChampionsHp(defender.baseStats.hp, 0)
-      : calcChampionsHp(defender.baseStats.hp, defenderSet.sp.hp);
-  const currentHp = Math.max(1, Math.round((maxHp * defenderHpPct) / 100));
-
-  const defPokemon = new Pokemon(gen9, defender.id, {
-    level: 50,
+  const defOptions = {
     nature: layer === 'L1' ? 'Serious' : defenderSet.nature,
-    evs: defEvs,
+    evs: layer === 'L1' ? NO_SP : defenderSet.sp,
     item: layer === 'L1' ? undefined : defenderSet.item,
     ability: layer === 'L1' ? defender.abilities[0] : defenderSet.ability,
-    curHP: currentHp,
-  });
+    overrides: speciesOverrides(defender.id),
+  };
+  const maxHp = new Pokemon(champions, defender.id, defOptions).maxHP();
+  const currentHp = Math.max(1, Math.round((maxHp * defenderHpPct) / 100));
+  const defPokemon = new Pokemon(champions, defender.id, { ...defOptions, curHP: currentHp });
 
-  const calcMove = new Move(gen9, move.id);
+  const calcMove = championsMove(move.id);
   const calcField = new Field({
     gameType: 'Doubles',
     weather: field.weather,
@@ -89,7 +91,7 @@ export function computeChampionsDamage(params: {
     }),
   });
 
-  const result = calculate(gen9, atkPokemon, defPokemon, calcMove, calcField);
+  const result = calculate(champions, atkPokemon, defPokemon, calcMove, calcField);
   const [rawMin, rawMax] = result.range();
   const minPct = Number(((rawMin / maxHp) * 100).toFixed(1));
   const maxPct = Number(((rawMax / maxHp) * 100).toFixed(1));

@@ -7,7 +7,7 @@ import {
 } from '../../data/locales';
 import { REGULATION_MAP } from '../../data/regulations';
 import { Language, MetaDuelQuestion, RegulationId } from '../../types/calcademy';
-import { PokemonArtwork } from '../PokemonArtwork';
+import { artPx, PokemonArtwork } from '../PokemonArtwork';
 import { TypeBadge } from '../TypeBadge';
 
 interface MetaDuelViewProps {
@@ -101,7 +101,7 @@ export const MetaDuelView: React.FC<MetaDuelViewProps> = ({
           )}
         </div>
 
-        <div className="sprite-platform" style={{ width: 106, height: 76, margin: '4px 0' }}>
+        <div className="sprite-platform" style={{ width: artPx(106), height: artPx(76), margin: '4px 0' }}>
           <PokemonArtwork
             homeId={species.homeId}
             name={formatSpeciesName(species.id, lang)}
@@ -140,10 +140,16 @@ export const MetaDuelView: React.FC<MetaDuelViewProps> = ({
           textAlign: 'center',
         }}
       >
-        {tr(lang, 'metaDuelHint', {
-          month: regMeta.smogonMonth,
-          cutoff: regMeta.smogonCutoff,
-        })}
+        {regMeta.usageSource !== regulation
+          ? tr(lang, 'metaDuelHintProxy', {
+              source: regMeta.usageSource,
+              month: regMeta.smogonMonth,
+              cutoff: regMeta.smogonCutoff,
+            })
+          : tr(lang, 'metaDuelHint', {
+              month: regMeta.smogonMonth,
+              cutoff: regMeta.smogonCutoff,
+            })}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         {renderSide('left', question.leftUsage)}

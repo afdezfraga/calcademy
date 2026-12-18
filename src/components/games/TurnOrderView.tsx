@@ -3,11 +3,19 @@ import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
 import {
   formatItem,
   formatMove,
-  formatNatureShort,
+  formatNature,
   formatSpeciesName,
+  NATURE_INFO,
+  STAT_LABELS,
   tr,
 } from '../../data/locales';
-import { Language, TermDisplay, TurnOrderQuestion, TurnOrderUnit } from '../../types/calcademy';
+import {
+  Language,
+  NatureName,
+  TermDisplay,
+  TurnOrderQuestion,
+  TurnOrderUnit,
+} from '../../types/calcademy';
 import { ItemIcon, PokemonArtwork } from '../PokemonArtwork';
 
 interface TurnOrderViewProps {
@@ -18,6 +26,20 @@ interface TurnOrderViewProps {
   revealed: boolean;
   onMoveIndex: (fromIdx: number, toIdx: number) => void;
 }
+
+// Only Speed matters here, so show the nature's effect on Speed alone.
+function speedNature(nature: NatureName, lang: Language): string {
+  const info = NATURE_INFO[nature];
+  const spe = lang === 'es' ? STAT_LABELS.spe.shortEs : STAT_LABELS.spe.shortEn;
+  const arrow = info?.up === 'spe' ? ` ↑${spe}` : info?.down === 'spe' ? ` ↓${spe}` : '';
+  return `${formatNature(nature, lang)}${arrow}`;
+}
+
+const oneLine: React.CSSProperties = {
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+};
 
 export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
   question,
@@ -47,7 +69,7 @@ export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
       }));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {/* Field Strip */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {question.tailwindYours && (
@@ -93,7 +115,7 @@ export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
       </div>
 
       {/* 4 Draggable / Reorderable Mon Rows */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {displayRows.map(({ unit, rankGroup, isTied }, idx) => {
           const isYours = unit.side === 'yours';
           return (
@@ -113,10 +135,10 @@ export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
               }}
               className="surface-card"
               style={{
-                padding: '8px 10px',
+                padding: '6px 8px',
                 display: 'flex',
                 alignItems: 'center',
-                gap: 9,
+                gap: 8,
                 borderLeft: `5px solid ${isYours ? '#0A6FA0' : '#C62536'}`,
               }}
             >
@@ -142,7 +164,7 @@ export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
               <PokemonArtwork
                 homeId={unit.species.homeId}
                 name={formatSpeciesName(unit.species.id, lang)}
-                size={44}
+                size={40}
               />
 
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -188,15 +210,15 @@ export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6,
+                    gap: 5,
                     fontSize: 11,
                     fontWeight: 700,
                     color: 'var(--text-sub)',
-                    marginTop: 2,
-                    flexWrap: 'wrap',
+                    marginTop: 1,
+                    minWidth: 0,
                   }}
                 >
-                  <span>{formatMove(unit.move.id, lang, termDisplay)}</span>
+                  <span style={oneLine}>{formatMove(unit.move.id, lang, termDisplay)}</span>
                   {unit.priority !== 0 && (
                     <span
                       style={{
@@ -206,6 +228,7 @@ export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
                         fontSize: 10,
                         padding: '0 5px',
                         borderRadius: 5,
+                        flexShrink: 0,
                       }}
                     >
                       {unit.priority > 0 ? `+${unit.priority}` : unit.priority}
@@ -215,17 +238,28 @@ export const TurnOrderView: React.FC<TurnOrderViewProps> = ({
                     <>
                       <span>·</span>
                       <ItemIcon item={unit.set.item} size={13} />
-                      <span>{formatItem(unit.set.item, lang, termDisplay)}</span>
-                      <span>·</span>
-                      <span>
-                        {formatNatureShort(unit.set.nature, lang)} ({unit.set.sp.spe} SP)
-                      </span>
+                      <span style={oneLine}>{formatItem(unit.set.item, lang, termDisplay)}</span>
                     </>
                   )}
-                  {unit.paralyzed && (
-                    <span style={{ color: '#C97A00', fontWeight: 800 }}>PAR</span>
-                  )}
                 </div>
+                {(question.layer !== 'L1' || unit.paralyzed) && (
+                  <div
+                    style={{
+                      ...oneLine,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: 'var(--text-sub)',
+                    }}
+                  >
+                    {question.layer !== 'L1' &&
+                      `${speedNature(unit.set.nature, lang)} · ${unit.set.sp.spe} SP`}
+                    {unit.paralyzed && (
+                      <span style={{ color: '#C97A00', fontWeight: 800 }}>
+                        {question.layer !== 'L1' ? ' · ' : ''}PAR
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {revealed ? (

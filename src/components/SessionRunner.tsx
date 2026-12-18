@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, Lightbulb, RotateCw } from 'lucide-react';
+import { Check, ChevronRight, Lightbulb, RotateCw, Timer } from 'lucide-react';
 import {
   formatPercent,
   formatSpeciesName,
@@ -15,6 +15,7 @@ import {
   generateTurnOrderBatch,
   generateTypeBlitzBatch,
 } from '../engine/generators';
+import { DIFFICULTY_PROFILES } from '../engine/difficulty';
 import { randomSeedNonce } from '../engine/prng';
 import { formatMult } from '../engine/typeChart';
 import {
@@ -103,7 +104,10 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
   const lang = settings.language;
   const isBlitz = config.mode === 'blitz' || sessionKind === 'type-blitz';
   const isStreak = config.mode === 'streak' && sessionKind !== 'daily' && sessionKind !== 'rematch';
-  const perQuestionSeconds = config.difficulty === 'hard' ? 10 : 14;
+  const profile = DIFFICULTY_PROFILES[config.difficulty];
+  const perQuestionSeconds = profile.questionSeconds;
+  const roundSeconds = isBlitz ? profile.blitzSeconds : perQuestionSeconds;
+  const showTimer = isBlitz || settings.timerEnabled;
 
   const [items, setItems] = useState<SessionItem[]>(() => {
     if (initialItems && initialItems.length > 0) return initialItems;
@@ -133,7 +137,9 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
   const [turnOrderIds, setTurnOrderIds] = useState<string[]>([]);
 
   // Timers
-  const [timeLeft, setTimeLeft] = useState<number>(isBlitz ? 60 : perQuestionSeconds);
+  const [timeLeft, setTimeLeft] = useState<number>(roundSeconds);
+  // Clocks run off a deadline, so answering or advancing never pauses or skews them.
+  const deadlineRef = useRef<number>(Date.now() + roundSeconds * 1000);
   const startTimeRef = useRef<number>(Date.now());
   const finishedRef = useRef(false);
 
@@ -148,6 +154,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     setHintShown(false);
     setLookDir('center');
     if (!isBlitz) {
+      deadlineRef.current = Date.now() + perQuestionSeconds * 1000;
       setTimeLeft(perQuestionSeconds);
     }
   }, [index, currentQ, isBlitz, perQuestionSeconds]);
@@ -166,12 +173,11 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     }
   }, [index, items.length, isStreak, isBlitz, sessionKind, config, settings.myTeamSpecies]);
 
+  // Streak bonus × difficulty bonus; the top bar shows the combined value.
   const multiplier = useMemo(() => {
-    if (streak >= 5) return 2.0;
-    if (streak >= 3) return 1.5;
-    if (streak >= 1) return 1.2;
-    return 1.0;
-  }, [streak]);
+    const streakBonus = streak >= 5 ? 2.0 : streak >= 3 ? 1.5 : streak >= 1 ? 1.2 : 1.0;
+    return Math.round(streakBonus * profile.pointsMultiplier * 100) / 100;
+  }, [streak, profile.pointsMultiplier]);
 
   const triggerFinish = useCallback(
     (finalRecords: AnswerRecord[], finalScore: number, finalBestStreak: number) => {
@@ -192,22 +198,16 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     [onFinish, manualRematchIds, settings.soundEnabled]
   );
 
-  // Countdown tick
+  // Countdown tick. The per-question clock freezes once answered; Blitz never stops.
   useEffect(() => {
-    if (!settings.timerEnabled && !isBlitz) return;
+    if (!showTimer) return;
     if (revealed && !isBlitz) return;
-
-    const timer = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const tick = () =>
+      setTimeLeft(Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
-  }, [settings.timerEnabled, isBlitz, revealed, index]);
+  }, [showTimer, isBlitz, revealed, index]);
 
   const handleRevealOutcome = useCallback(
     (params: {
@@ -545,7 +545,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
   let rotomState: RotomFaceState = 'idle';
   if (revealed) {
     rotomState = lastOutcome === 'wrong' ? 'wrong' : 'correct';
-  } else if (settings.timerEnabled && timeLeft <= 3) {
+  } else if (showTimer && timeLeft <= 3) {
     rotomState = 'thinking';
   } else if (lookDir !== 'center') {
     rotomState = 'looking';
@@ -566,7 +566,13 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
       ? gameMeta.nameEs
       : gameMeta.nameEn;
 
-  const shellSubtitle =
+  const difficultyLabel =
+    config.difficulty === 'easy'
+      ? tr(lang, 'diffEasy')
+      : config.difficulty === 'hard'
+      ? tr(lang, 'diffHard')
+      : tr(lang, 'diffStandard');
+  const progressLabel =
     sessionKind === 'daily'
       ? tr(lang, 'dailyModeLabel', { num: dailyDayNumber ?? 1, current: index + 1 })
       : isBlitz
@@ -576,6 +582,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
       : sessionKind === 'rematch'
       ? tr(lang, 'rematchModeLabel', { current: index + 1, total: items.length })
       : tr(lang, 'questionProgress', { current: index + 1, total: items.length });
+  const shellSubtitle = `${progressLabel} · ${difficultyLabel}`;
 
   // Progress LEDs (only for fixed-length rounds)
   const progressDots =
@@ -627,275 +634,201 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     });
   };
 
-  // Timer LCD bar
-  const maxTimer = isBlitz ? 60 : perQuestionSeconds;
-  const activeSegments = Math.ceil((timeLeft / maxTimer) * 10);
+  // Timer bar: sits right above the question (see GameShell `hud`).
+  const timerPct = Math.max(0, Math.min(100, (timeLeft / roundSeconds) * 100));
+  const timerHud = showTimer ? (
+    <div
+      className={`timer-hud ${timeLeft <= 3 ? 'urgent' : ''} ${revealed && !isBlitz ? 'paused' : ''}`}
+      role="timer"
+      aria-label={`${tr(lang, 'timeLabel')} ${timeLeft}`}
+    >
+      <Timer size={15} strokeWidth={2.5} aria-hidden="true" />
+      <span className="timer-hud-label">{tr(lang, 'timeLabel')}</span>
+      <div className="timer-hud-track">
+        <div className="timer-hud-fill" style={{ width: `${timerPct}%` }} />
+      </div>
+      <span className="timer-hud-time">
+        {Math.floor(timeLeft / 60)}:{String(timeLeft % 60).padStart(2, '0')}
+      </span>
+    </div>
+  ) : null;
 
-  const renderBelowScreen = () => {
-    const timerStrip =
-      settings.timerEnabled || isBlitz ? (
-        <div className="lcd-strip lcd-timer-row">
-          <span style={{ fontWeight: 700, letterSpacing: '0.06em' }}>
-            {tr(lang, 'timeLabel')}
-          </span>
-          <div className="lcd-segments">
-            {Array.from({ length: 10 }).map((_, i) => (
-              <div
-                key={i}
-                className={`lcd-seg ${
-                  i < activeSegments ? (timeLeft <= 3 ? 'urgent' : 'active') : ''
-                }`}
-              />
-            ))}
-          </div>
-          <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-            0:{String(timeLeft).padStart(2, '0')}
-          </span>
-        </div>
-      ) : null;
+  const koOptions = (q: Extract<AnyQuestion, { kind: 'ko-or-not' }>) =>
+    (['ko', 'survives', ...(q.allowRollButton ? ['roll'] : [])] as ('ko' | 'survives' | 'roll')[]);
+  const koLabel = (opt: 'ko' | 'survives' | 'roll') =>
+    opt === 'ko' ? tr(lang, 'btnKo') : opt === 'survives' ? tr(lang, 'btnSurvives') : tr(lang, 'btnRoll');
 
+  // Answer controls for the current question. After the answer they stay in place,
+  // marked right/wrong, so nothing jumps around.
+  const renderAnswerControls = () => {
     if (currentQ.kind === 'type-blitz') {
       const mults: EffectivenessValue[] = [0, 0.25, 0.5, 1, 2, 4];
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {timerStrip}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: 8,
-            }}
-          >
-            {mults.map((m) => {
-              const isCorrectAns = revealed && m === currentQ.correctMultiplier;
-              const isWrongPicked =
-                revealed && chosenChoice === m && m !== currentQ.correctMultiplier;
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          {mults.map((m) => {
+            const isCorrectAns = revealed && m === currentQ.correctMultiplier;
+            const isWrongPicked = revealed && chosenChoice === m && m !== currentQ.correctMultiplier;
+            return (
+              <button
+                key={m}
+                type="button"
+                disabled={revealed}
+                className={`hw-btn ${
+                  isCorrectAns ? 'hw-btn-correct' : isWrongPicked ? 'hw-btn-wrong' : 'hw-btn-secondary'
+                }`}
+                style={{ fontSize: 18 }}
+                onClick={() => answerTypeBlitz(m)}
+              >
+                ×{formatMult(m)}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (currentQ.kind === 'ko-or-not') {
+      const opts = koOptions(currentQ);
+      return (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${opts.length}, 1fr)`, gap: 8 }}>
+            {opts.map((opt) => {
+              if (!revealed) {
+                return (
+                  <button key={opt} type="button" className="hw-btn hw-btn-secondary" onClick={() => answerKoOrNot(opt)}>
+                    {koLabel(opt)}
+                  </button>
+                );
+              }
+              const isRight = opt === currentQ.correctChoice;
+              const isWrongPick = opt === chosenChoice && !isRight;
               return (
-                <button
-                  key={m}
-                  type="button"
-                  disabled={revealed}
-                  className={`hw-btn ${
-                    isCorrectAns
-                      ? 'hw-btn-correct'
-                      : isWrongPicked
-                      ? 'hw-btn-wrong'
-                      : 'hw-btn-secondary'
-                  }`}
-                  style={{ fontSize: 18 }}
-                  onClick={() => answerTypeBlitz(m)}
+                <div
+                  key={opt}
+                  className={`hw-btn ${isRight ? 'hw-btn-correct' : isWrongPick ? 'hw-btn-wrong' : 'hw-btn-secondary'}`}
+                  style={{ cursor: 'default' }}
                 >
-                  ×{formatMult(m)}
-                </button>
+                  {isRight && <Check size={16} />}
+                  <span>{koLabel(opt)}</span>
+                </div>
               );
             })}
           </div>
-        </div>
+          {!revealed &&
+            (!hintShown ? (
+              <button type="button" className="hint-toggle" onClick={() => setHintShown(true)}>
+                <Lightbulb size={14} />
+                <span>{tr(lang, 'showHint')}</span>
+              </button>
+            ) : (
+              <div className="lcd-strip">{currentQ.modifierTags.join(' · ')}</div>
+            ))}
+        </>
       );
     }
 
-    if (!revealed) {
+    if (revealed) return null;
+
+    if (currentQ.kind === 'stat-duel') {
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {timerStrip}
-
-          {currentQ.kind === 'stat-duel' && (
-            <button
-              type="button"
-              className="hw-btn hw-btn-secondary"
-              style={{ width: '100%' }}
-              onClick={() => answerStatDuel('tie')}
-            >
-              {currentQ.metric === 'spe' ? tr(lang, 'speedTieBtn') : tr(lang, 'tieBtn')}
-            </button>
-          )}
-
-          {currentQ.kind === 'ko-or-not' && (
-            <>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: currentQ.allowRollButton ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)',
-                  gap: 8,
-                }}
-              >
-                <button
-                  type="button"
-                  className="hw-btn hw-btn-secondary"
-                  onClick={() => answerKoOrNot('ko')}
-                >
-                  {tr(lang, 'btnKo')}
-                </button>
-                <button
-                  type="button"
-                  className="hw-btn hw-btn-secondary"
-                  onClick={() => answerKoOrNot('survives')}
-                >
-                  {tr(lang, 'btnSurvives')}
-                </button>
-                {currentQ.allowRollButton && (
-                  <button
-                    type="button"
-                    className="hw-btn hw-btn-secondary"
-                    onClick={() => answerKoOrNot('roll')}
-                  >
-                    {tr(lang, 'btnRoll')}
-                  </button>
-                )}
-              </div>
-              {!hintShown ? (
-                <button
-                  type="button"
-                  onClick={() => setHintShown(true)}
-                  style={{
-                    color: 'rgba(255,255,255,0.88)',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 5,
-                    padding: 4,
-                  }}
-                >
-                  <Lightbulb size={14} />
-                  <span>{tr(lang, 'showHint')}</span>
-                </button>
-              ) : (
-                <div className="lcd-strip">
-                  {currentQ.modifierTags.join(' · ')}
-                </div>
-              )}
-            </>
-          )}
-
-          {currentQ.kind === 'turn-order' && (
-            <button
-              type="button"
-              className="hw-btn hw-btn-primary"
-              style={{ width: '100%' }}
-              onClick={answerTurnOrder}
-            >
-              {tr(lang, 'lockOrder')}
-            </button>
-          )}
-        </div>
+        <button type="button" className="hw-btn hw-btn-secondary" style={{ width: '100%' }} onClick={() => answerStatDuel('tie')}>
+          {currentQ.metric === 'spe' ? tr(lang, 'speedTieBtn') : tr(lang, 'tieBtn')}
+        </button>
       );
     }
+    if (currentQ.kind === 'turn-order') {
+      return (
+        <button type="button" className="hw-btn hw-btn-primary" style={{ width: '100%' }} onClick={answerTurnOrder}>
+          {tr(lang, 'lockOrder')}
+        </button>
+      );
+    }
+    return null; // Meta Duel: tap a card
+  };
 
-    // Revealed state below screen
+  // The "why", shown once answered. Blitz skips it: it moves on after 850 ms.
+  const renderExplanation = () => {
+    if (!revealed || isBlitz) return null;
+    // Type Blitz explains itself on the defender card.
+    if (currentQ.kind === 'type-blitz') return null;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {/* KO or Not result buttons highlight */}
+      <div className="lcd-strip reveal-explainer">
+        {currentQ.kind === 'stat-duel' && (
+          <>
+            <div>
+              {formatSpeciesName(currentQ.left.species.id, lang)}: {currentQ.left.formulaLine}
+            </div>
+            <div>
+              {formatSpeciesName(currentQ.right.species.id, lang)}: {currentQ.right.formulaLine}
+            </div>
+          </>
+        )}
         {currentQ.kind === 'ko-or-not' && (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: currentQ.allowRollButton ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)',
-              gap: 8,
-            }}
-          >
-            {(['ko', 'survives', ...(currentQ.allowRollButton ? ['roll'] : [])] as const).map(
-              (opt) => {
-                const isRight = opt === currentQ.correctChoice;
-                const isWrongPick = opt === chosenChoice && !isRight;
-                const cls = isRight
-                  ? 'hw-btn-correct'
-                  : isWrongPick
-                  ? 'hw-btn-wrong'
-                  : 'hw-btn-secondary';
-                const label =
-                  opt === 'ko'
-                    ? tr(lang, 'btnKo')
-                    : opt === 'survives'
-                    ? tr(lang, 'btnSurvives')
-                    : tr(lang, 'btnRoll');
-                return (
-                  <div key={opt} className={`hw-btn ${cls}`} style={{ cursor: 'default' }}>
-                    {isRight && <Check size={16} />}
-                    <span>{label}</span>
-                  </div>
-                );
-              }
-            )}
+          <>
+            <div style={{ color: '#FFFFFF', fontWeight: 700 }}>{currentQ.calcString}</div>
+            <div style={{ marginTop: 4, color: '#7FE3FF' }}>{currentQ.modifierTags.join(' · ')}</div>
+            <div style={{ marginTop: 4, color: '#FFD84D', display: 'flex', gap: 5 }}>
+              <Lightbulb size={13} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+              <span>{lang === 'es' ? currentQ.tipEs : currentQ.tipEn}</span>
+            </div>
+          </>
+        )}
+        {currentQ.kind === 'turn-order' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {currentQ.expectedGroups.flat().map((id) => {
+              const u = currentQ.units.find((x) => x.id === id)!;
+              return (
+                <div key={id}>
+                  {formatSpeciesName(u.species.id, lang)}:{' '}
+                  {u.priority !== 0 ? `Prio ${u.priority > 0 ? `+${u.priority}` : u.priority} · ` : ''}
+                  {u.speedFormula}
+                </div>
+              );
+            })}
           </div>
         )}
-
-        {/* LCD Explanation Box */}
-        <div className="lcd-strip">
-          {currentQ.kind === 'stat-duel' && (
-            <>
-              <div>
-                {formatSpeciesName(currentQ.left.species.id, lang)}:{' '}
-                {currentQ.left.formulaLine}
-              </div>
-              <div>
-                {formatSpeciesName(currentQ.right.species.id, lang)}:{' '}
-                {currentQ.right.formulaLine}
-              </div>
-            </>
-          )}
-          {currentQ.kind === 'ko-or-not' && (
-            <>
-              <div style={{ color: '#FFFFFF', fontWeight: 700 }}>{currentQ.calcString}</div>
-              <div style={{ marginTop: 4, color: '#7FE3FF' }}>
-                {currentQ.modifierTags.join(' · ')}
-              </div>
-              <div style={{ marginTop: 4, color: '#FFD84D' }}>
-                💡 {lang === 'es' ? currentQ.tipEs : currentQ.tipEn}
-              </div>
-            </>
-          )}
-          {currentQ.kind === 'turn-order' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {currentQ.expectedGroups.flat().map((id) => {
-                const u = currentQ.units.find((x) => x.id === id)!;
-                return (
-                  <div key={id}>
-                    {formatSpeciesName(u.species.id, lang)}:{' '}
-                    {u.priority !== 0 ? `Prio ${u.priority > 0 ? `+${u.priority}` : u.priority} · ` : ''}
-                    {u.speedFormula}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {currentQ.kind === 'meta-duel' && (
-            <div>
-              {formatSpeciesName(currentQ.left.id, lang)}:{' '}
-              {formatPercent(currentQ.leftUsage, lang, 1)} ·{' '}
-              {formatSpeciesName(currentQ.right.id, lang)}:{' '}
-              {formatPercent(currentQ.rightUsage, lang, 1)}
-            </div>
-          )}
-        </div>
-
-        {/* Add to rematch + Next */}
-        {!isBlitz && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <button
-              type="button"
-              className="hw-btn hw-btn-secondary"
-              onClick={toggleRematch}
-            >
-              <RotateCw size={15} />
-              <span>{isInRematch ? tr(lang, 'inRematch') : tr(lang, 'addToRematch')}</span>
-            </button>
-            <button
-              type="button"
-              className="hw-btn hw-btn-primary"
-              onClick={handleNext}
-            >
-              <span>
-                {(isStreak && lastOutcome === 'wrong') || index + 1 >= items.length
-                  ? tr(lang, 'finishRound')
-                  : tr(lang, 'nextQuestion')}
-              </span>
-              <ChevronRight size={17} />
-            </button>
+        {currentQ.kind === 'meta-duel' && (
+          <div>
+            {formatSpeciesName(currentQ.left.id, lang)}: {formatPercent(currentQ.leftUsage, lang, 1)} ·{' '}
+            {formatSpeciesName(currentQ.right.id, lang)}: {formatPercent(currentQ.rightUsage, lang, 1)}
           </div>
         )}
       </div>
+    );
+  };
+
+  // Every question type gets Rematch + Next once answered (except Blitz, which auto-advances).
+  const renderNextRow = () => {
+    if (!revealed || isBlitz) return null;
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <button type="button" className="hw-btn hw-btn-secondary" onClick={toggleRematch}>
+          <RotateCw size={15} />
+          <span>{isInRematch ? tr(lang, 'inRematch') : tr(lang, 'addToRematch')}</span>
+        </button>
+        <button type="button" className="hw-btn hw-btn-primary" onClick={handleNext}>
+          <span>
+            {(isStreak && lastOutcome === 'wrong') || index + 1 >= items.length
+              ? tr(lang, 'finishRound')
+              : tr(lang, 'nextQuestion')}
+          </span>
+          <ChevronRight size={17} />
+        </button>
+      </div>
+    );
+  };
+
+  const renderBelowScreen = () => {
+    const controls = renderAnswerControls();
+    const explanation = renderExplanation();
+    const nextRow = renderNextRow();
+    if (!controls && !explanation && !nextRow) return null;
+    return (
+      <>
+        {controls}
+        {explanation}
+        {nextRow}
+      </>
     );
   };
 
@@ -918,6 +851,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
       progressDots={progressDots}
       shakeScreen={shakeScreen}
       onQuit={onQuit}
+      hud={timerHud}
       belowScreen={renderBelowScreen()}
     >
       {currentQ.kind === 'stat-duel' && (

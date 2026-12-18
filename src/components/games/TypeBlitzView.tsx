@@ -5,7 +5,6 @@ import {
   formatItem,
   formatMove,
   formatSpeciesName,
-  tr,
 } from '../../data/locales';
 import { formatMult } from '../../engine/typeChart';
 import {
@@ -14,7 +13,7 @@ import {
   TermDisplay,
   TypeBlitzQuestion,
 } from '../../types/calcademy';
-import { ItemIcon, PokemonArtwork } from '../PokemonArtwork';
+import { artPx, ItemIcon, PokemonArtwork } from '../PokemonArtwork';
 import { TypeBadge } from '../TypeBadge';
 
 interface TypeBlitzViewProps {
@@ -33,7 +32,7 @@ export const TypeBlitzView: React.FC<TypeBlitzViewProps> = ({
   chosen,
 }) => {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
       {/* Incoming Move Pill */}
       <div
         className="battle-banner"
@@ -64,7 +63,7 @@ export const TypeBlitzView: React.FC<TypeBlitzViewProps> = ({
             : undefined,
         }}
       >
-        <div className="sprite-platform" style={{ width: 124, height: 90 }}>
+        <div className="sprite-platform" style={{ width: artPx(124), height: artPx(90) }}>
           <PokemonArtwork
             homeId={question.defender.homeId}
             name={formatSpeciesName(question.defender.id, lang)}
@@ -121,11 +120,6 @@ export const TypeBlitzView: React.FC<TypeBlitzViewProps> = ({
         )}
       </div>
 
-      {!revealed && (
-        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-sub)' }}>
-          {tr(lang, 'typeBlitzPrompt')}
-        </div>
-      )}
     </div>
   );
 };

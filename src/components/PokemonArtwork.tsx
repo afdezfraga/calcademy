@@ -9,6 +9,14 @@ interface PokemonArtworkProps {
   className?: string;
 }
 
+/**
+ * A length that follows the `--art` scale: game screens shrink sprites on short
+ * viewports (see .is-game in app.css). Outside a game the scale is 1.
+ */
+export function artPx(px: number): string {
+  return `calc(${px}px * var(--art, 1))`;
+}
+
 export function getHomeArtworkUrl(homeId: number): string {
   return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/${homeId}.png`;
 }
@@ -46,8 +54,8 @@ export const PokemonArtwork: React.FC<PokemonArtworkProps> = ({
       <div
         className={className}
         style={{
-          width: size,
-          height: size,
+          width: artPx(size),
+          height: artPx(size),
           borderRadius: '999px',
           background: 'rgba(10, 111, 160, 0.14)',
           border: '2px solid rgba(10, 111, 160, 0.35)',
@@ -85,8 +93,8 @@ export const PokemonArtwork: React.FC<PokemonArtworkProps> = ({
       }}
       className={className}
       style={{
-        width: size,
-        height: size,
+        width: artPx(size),
+        height: artPx(size),
         objectFit: 'contain',
         transform: flipHorizontal ? 'scaleX(-1)' : undefined,
         opacity: loaded ? 1 : 0.35,

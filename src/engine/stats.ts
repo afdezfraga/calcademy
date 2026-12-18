@@ -77,6 +77,14 @@ export function calcBuiltStat(
   return val;
 }
 
+/** "× 2/3 (−1)": the stage as the multiplier it applies. */
+function stageText(stage: number): string {
+  const num = stage > 0 ? 2 + stage : 2;
+  const den = stage > 0 ? 2 : 2 - stage;
+  const sign = stage > 0 ? `+${stage}` : `−${-stage}`;
+  return `× ${num}/${den} (${sign})`;
+}
+
 export function getStageMultiplier(stage: number): number {
   if (stage === 0) return 1;
   if (stage > 0) return (2 + stage) / 2;
@@ -106,7 +114,7 @@ export function calcInBattleSpeed(
   if (opts.stage && opts.stage !== 0) {
     const sm = getStageMultiplier(opts.stage);
     val = Math.floor(val * sm);
-    parts.push(`× ${opts.stage > 0 ? `+${opts.stage}` : opts.stage} stg`);
+    parts.push(stageText(opts.stage));
   }
   if (opts.tailwind) {
     val = val * 2;
@@ -208,7 +216,7 @@ export function calcMetricValue(
     if (layer === 'L3' && metric === 'atk' && inBattleOpts?.stage) {
       const sm = getStageMultiplier(inBattleOpts.stage);
       finalVal = Math.floor(finalVal * sm);
-      parts.push(`× ${inBattleOpts.stage > 0 ? `+${inBattleOpts.stage}` : inBattleOpts.stage} stg`);
+      parts.push(stageText(inBattleOpts.stage));
     }
     return {
       value: finalVal,

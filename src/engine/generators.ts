@@ -1,12 +1,13 @@
 import {
   getLegalSpecies,
+  getPickWeight,
+  getSetsForSpecies,
+  getUsage,
   MOVES,
-  SETS_BY_SPECIES,
   SPECIES_BY_ID,
 } from '../data/championsRoster';
 import {
   AnyQuestion,
-  Difficulty,
   FieldModifiers,
   GameId,
   KoOrNotQuestion,
@@ -23,9 +24,15 @@ import {
   TypeBlitzQuestion,
 } from '../types/calcademy';
 import { computeChampionsDamage } from './damage';
+import {
+  META_DUEL_GAP,
+  STAT_DUEL_GAP,
+  TURN_ORDER_HARD_CLOSE,
+  TURN_ORDER_MIN_GAP,
+} from './difficulty';
 import { createRng, getDailyNumber, getTodayUtcString, pickWeighted, shuffleWithRng } from './prng';
 import { calcInBattleSpeed, calcMetricValue } from './stats';
-import { getEffectiveMultiplier } from './typeChart';
+import { getEffectiveMultiplier, getTypeOnlyMultiplier } from './typeChart';
 
 function getPool(
   reg: RegulationId,
@@ -43,8 +50,8 @@ function getPool(
   return pool;
 }
 
-function getSetForSpecies(species: SpeciesDef, rng: () => number): SetDef {
-  const sets = SETS_BY_SPECIES[species.id] ?? [];
+function getSetForSpecies(species: SpeciesDef, reg: RegulationId, rng: () => number): SetDef {
+  const sets = getSetsForSpecies(species.id, reg);
   if (sets.length === 0) {
     return {
       id: `${species.id}-default`,
@@ -72,22 +79,7 @@ function pickSpecies(
   if (uniform) {
     return candidates[Math.floor(rng() * candidates.length)];
   }
-  return pickWeighted(
-    candidates,
-    (s) => Math.sqrt(Math.max(1, s.usage[reg] || 2)),
-    rng
-  );
-}
-
-function getClosenessRange(diff: Difficulty): [number, number] {
-  switch (diff) {
-    case 'easy':
-      return [0.15, 0.99];
-    case 'standard':
-      return [0.04, 0.22];
-    case 'hard':
-      return [0.0, 0.08];
-  }
+  return pickWeighted(candidates, (s) => getPickWeight(s, reg), rng);
 }
 
 export function generateStatDuelBatch(
@@ -101,7 +93,7 @@ export function generateStatDuelBatch(
     newArrivalsOnly: config.newArrivalsOnly,
     megasOnly: metric === 'megaGain',
   });
-  const [minGapPct, maxGapPct] = getClosenessRange(config.difficulty);
+  const [minGapPct, maxGapPct] = STAT_DUEL_GAP[config.difficulty];
   const questions: StatDuelQuestion[] = [];
   const usedPairs = new Set<string>();
 
@@ -134,8 +126,8 @@ export function generateStatDuelBatch(
       const pairKey = [leftSpecies.id, rightSpecies.id].sort().join('::');
       if (usedPairs.has(pairKey) && attempt < 25) continue;
 
-      const leftSet = getSetForSpecies(leftSpecies, rng);
-      const rightSet = getSetForSpecies(rightSpecies, rng);
+      const leftSet = getSetForSpecies(leftSpecies, config.regulation, rng);
+      const rightSet = getSetForSpecies(rightSpecies, config.regulation, rng);
 
       const leftOpts =
         config.layer === 'L3'
@@ -245,13 +237,17 @@ export function generateKoOrNotBatch(
   const questions: KoOrNotQuestion[] = [];
   const allowRoll = config.difficulty !== 'easy';
 
-  // Target answer mix: balanced KO / Survives / Roll
+  // Target answer mix. Easy: KO / Survives only. Standard: 2 KO, 2 Survives, 1 Roll
+  // in 5. Hard: 2 Rolls in 5, and KOs/survivals must be close to the line.
   const desiredSequence: ('ko' | 'survives' | 'roll')[] = [];
+  const hard = config.difficulty === 'hard';
   for (let i = 0; i < count; i++) {
+    const mod = i % 5;
     if (!allowRoll) {
       desiredSequence.push(i % 2 === 0 ? 'ko' : 'survives');
+    } else if (hard) {
+      desiredSequence.push(mod === 0 ? 'ko' : mod === 1 || mod === 2 ? 'roll' : 'survives');
     } else {
-      const mod = i % 5;
       desiredSequence.push(mod === 0 || mod === 1 ? 'ko' : mod === 2 || mod === 3 ? 'survives' : 'roll');
     }
   }
@@ -282,8 +278,8 @@ export function generateKoOrNotBatch(
         new Set([attacker.id])
       );
 
-      const attackerSet = getSetForSpecies(attacker, rng);
-      const defenderSet = getSetForSpecies(defender, rng);
+      const attackerSet = getSetForSpecies(attacker, config.regulation, rng);
+      const defenderSet = getSetForSpecies(defender, config.regulation, rng);
 
       const damagingMoves = attackerSet.moves
         .map((m) => MOVES[m])
@@ -359,8 +355,18 @@ export function generateKoOrNotBatch(
         allowRollButton: allowRoll,
       };
 
-      bestQ = candidate;
-      if (dmg.classification === targetOutcome) break;
+      // Hard: a KO or a survival only counts if it is close to the line.
+      const closeCall =
+        !hard ||
+        dmg.classification === 'roll' ||
+        (dmg.classification === 'ko' && dmg.minDamage < dmg.defenderCurrentHp * 1.15) ||
+        (dmg.classification === 'survives' && dmg.maxDamage > dmg.defenderCurrentHp * 0.8);
+
+      if (dmg.classification === targetOutcome && closeCall) {
+        bestQ = candidate;
+        break;
+      }
+      if (!bestQ || dmg.classification === targetOutcome || attempt > 45) bestQ = candidate;
     }
 
     if (bestQ) questions.push(bestQ);
@@ -378,104 +384,130 @@ export function generateTurnOrderBatch(
   const questions: TurnOrderQuestion[] = [];
 
   for (let i = 0; i < count; i++) {
-    const used = new Set<string>();
-    const picked: SpeciesDef[] = [];
+    let best: TurnOrderQuestion | null = null;
+    let bestScore = -Infinity;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const used = new Set<string>();
+      const picked: SpeciesDef[] = [];
 
-    if (config.useMyTeam && myTeamIds.length > 0) {
-      const validTeam = myTeamIds
-        .map((id) => SPECIES_BY_ID[id])
-        .filter((s): s is SpeciesDef => !!s && pool.some((p) => p.id === s.id));
-      for (const s of shuffleWithRng(validTeam, rng).slice(0, 2)) {
+      if (config.useMyTeam && myTeamIds.length > 0) {
+        const validTeam = myTeamIds
+          .map((id) => SPECIES_BY_ID[id])
+          .filter((s): s is SpeciesDef => !!s && pool.some((p) => p.id === s.id));
+        for (const s of shuffleWithRng(validTeam, rng).slice(0, 2)) {
+          picked.push(s);
+          used.add(s.id);
+        }
+      }
+
+      while (picked.length < 4) {
+        const s = pickSpecies(pool, config.regulation, !!config.uniformPool, rng, used);
         picked.push(s);
         used.add(s.id);
       }
-    }
 
-    while (picked.length < 4) {
-      const s = pickSpecies(pool, config.regulation, !!config.uniformPool, rng, used);
-      picked.push(s);
-      used.add(s.id);
-    }
+      const tailwindYours = config.layer !== 'L1' && rng() < 0.35;
+      const tailwindOpp = config.layer !== 'L1' && rng() < 0.25;
+      const trickRoom = config.layer === 'L3' && rng() < 0.25;
 
-    const tailwindYours = config.layer !== 'L1' && rng() < 0.35;
-    const tailwindOpp = config.layer !== 'L1' && rng() < 0.25;
-    const trickRoom = config.layer === 'L3' && rng() < 0.25;
+      const units: TurnOrderUnit[] = picked.map((species, idx) => {
+        const side: 'yours' | 'opp' = idx < 2 ? 'yours' : 'opp';
+        const set = getSetForSpecies(species, config.regulation, rng);
+        const validMoves = set.moves
+          .map((m) => MOVES[m])
+          .filter((m): m is MoveDef => !!m && m.id !== 'Protect');
+        const priorityMoves = validMoves.filter((m) => m.priority > 0);
+        const move =
+          config.layer === 'L3' && priorityMoves.length > 0 && rng() < 0.45
+            ? priorityMoves[Math.floor(rng() * priorityMoves.length)]
+            : validMoves[Math.floor(rng() * validMoves.length)] ?? MOVES['Protect'];
 
-    const units: TurnOrderUnit[] = picked.map((species, idx) => {
-      const side: 'yours' | 'opp' = idx < 2 ? 'yours' : 'opp';
-      const set = getSetForSpecies(species, rng);
-      const validMoves = set.moves
-        .map((m) => MOVES[m])
-        .filter((m): m is MoveDef => !!m && m.id !== 'Protect');
-      const priorityMoves = validMoves.filter((m) => m.priority > 0);
-      const move =
-        config.layer === 'L3' && priorityMoves.length > 0 && rng() < 0.45
-          ? priorityMoves[Math.floor(rng() * priorityMoves.length)]
-          : validMoves[Math.floor(rng() * validMoves.length)] ?? MOVES['Protect'];
+        const tailwind = side === 'yours' ? tailwindYours : tailwindOpp;
+        const paralyzed = config.layer === 'L3' && rng() < 0.14;
+        const speedStage = config.layer === 'L3' && rng() < 0.15 ? -1 : 0;
 
-      const tailwind = side === 'yours' ? tailwindYours : tailwindOpp;
-      const paralyzed = config.layer === 'L3' && rng() < 0.14;
-      const speedStage = config.layer === 'L3' && rng() < 0.15 ? -1 : 0;
+        const calc =
+          config.layer === 'L1'
+            ? { value: species.baseStats.spe, formula: `Base SPE = ${species.baseStats.spe}` }
+            : calcInBattleSpeed(species, set, { tailwind, paralyzed, stage: speedStage });
 
-      const calc =
-        config.layer === 'L1'
-          ? { value: species.baseStats.spe, formula: `Base SPE = ${species.baseStats.spe}` }
-          : calcInBattleSpeed(species, set, { tailwind, paralyzed, stage: speedStage });
+        return {
+          id: `u-${idx}`,
+          side,
+          species,
+          set,
+          move,
+          effectiveSpeed: calc.value,
+          priority: config.layer === 'L3' ? move.priority : 0,
+          paralyzed,
+          speedStage,
+          tailwind,
+          speedFormula: calc.formula,
+        };
+      });
 
-      return {
-        id: `u-${idx}`,
-        side,
-        species,
-        set,
-        move,
-        effectiveSpeed: calc.value,
-        priority: config.layer === 'L3' ? move.priority : 0,
-        paralyzed,
-        speedStage,
-        tailwind,
-        speedFormula: calc.formula,
-      };
-    });
+      // Compute expected order: higher priority first; within priority, higher speed (or lower if Trick Room)
+      const sorted = [...units].sort((a, b) => {
+        if (a.priority !== b.priority) return b.priority - a.priority;
+        if (a.effectiveSpeed !== b.effectiveSpeed) {
+          return trickRoom
+            ? a.effectiveSpeed - b.effectiveSpeed
+            : b.effectiveSpeed - a.effectiveSpeed;
+        }
+        return 0;
+      });
 
-    // Compute expected order: higher priority first; within priority, higher speed (or lower if Trick Room)
-    const sorted = [...units].sort((a, b) => {
-      if (a.priority !== b.priority) return b.priority - a.priority;
-      if (a.effectiveSpeed !== b.effectiveSpeed) {
-        return trickRoom
-          ? a.effectiveSpeed - b.effectiveSpeed
-          : b.effectiveSpeed - a.effectiveSpeed;
+      // Group speed ties
+      const expectedGroups: string[][] = [];
+      for (const u of sorted) {
+        const prevGroup = expectedGroups[expectedGroups.length - 1];
+        if (prevGroup) {
+          const prevUnit = sorted.find((x) => x.id === prevGroup[0])!;
+          if (
+            prevUnit.priority === u.priority &&
+            prevUnit.effectiveSpeed === u.effectiveSpeed
+          ) {
+            prevGroup.push(u.id);
+            continue;
+          }
+        }
+        expectedGroups.push([u.id]);
       }
-      return 0;
-    });
 
-    // Group speed ties
-    const expectedGroups: string[][] = [];
-    for (const u of sorted) {
-      const prevGroup = expectedGroups[expectedGroups.length - 1];
-      if (prevGroup) {
-        const prevUnit = sorted.find((x) => x.id === prevGroup[0])!;
-        if (
-          prevUnit.priority === u.priority &&
-          prevUnit.effectiveSpeed === u.effectiveSpeed
-        ) {
-          prevGroup.push(u.id);
-          continue;
+      // Speed gaps between neighbours that move in the same priority bracket.
+      const gaps: number[] = [];
+      for (let k = 1; k < sorted.length; k++) {
+        if (sorted[k].priority === sorted[k - 1].priority) {
+          gaps.push(Math.abs(sorted[k].effectiveSpeed - sorted[k - 1].effectiveSpeed));
         }
       }
-      expectedGroups.push([u.id]);
-    }
+      const minGap = gaps.length > 0 ? Math.min(...gaps) : Infinity;
+      const fits =
+        config.difficulty === 'hard'
+          ? minGap <= TURN_ORDER_HARD_CLOSE
+          : minGap >= TURN_ORDER_MIN_GAP[config.difficulty];
+      const score = fits
+        ? 1000
+        : config.difficulty === 'hard'
+        ? -minGap
+        : minGap - TURN_ORDER_MIN_GAP[config.difficulty];
 
-    const displayUnits = shuffleWithRng(units, rng);
-    questions.push({
-      kind: 'turn-order',
-      id: `to-${config.seed}-${i}`,
-      layer: config.layer,
-      units: displayUnits,
-      trickRoom,
-      tailwindYours,
-      tailwindOpp,
-      expectedGroups,
-    });
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          kind: 'turn-order',
+          id: `to-${config.seed}-${i}`,
+          layer: config.layer,
+          units: shuffleWithRng(units, rng),
+          trickRoom,
+          tailwindYours,
+          tailwindOpp,
+          expectedGroups,
+        };
+      }
+      if (fits) break;
+    }
+    if (best) questions.push(best);
   }
 
   return questions;
@@ -512,20 +544,40 @@ export function generateTypeBlitzBatch(
   count: number
 ): TypeBlitzQuestion[] {
   const rng = createRng(`${config.seed}:type-blitz`);
-  const pool = getPool(config.regulation, { newArrivalsOnly: config.newArrivalsOnly });
+  const fullPool = getPool(config.regulation, { newArrivalsOnly: config.newArrivalsOnly });
+  // Easy: single-type targets only.
+  const singleType = fullPool.filter((s) => s.types.length === 1);
+  const pool = config.difficulty === 'easy' && singleType.length >= 4 ? singleType : fullPool;
   const moveList = Object.values(MOVES).filter((m) => m.category !== 'Status');
   const questions: TypeBlitzQuestion[] = [];
 
   for (let i = 0; i < count; i++) {
-    const defender = pickSpecies(pool, config.regulation, !!config.uniformPool, rng);
-    const set = getSetForSpecies(defender, rng);
-    const move = moveList[Math.floor(rng() * moveList.length)];
-    const eff = getEffectiveMultiplier(move.type, defender.types, {
-      ability: set.ability,
-      item: set.item,
-      moveName: move.id,
-      layer: config.layer,
-    });
+    let defender = pickSpecies(pool, config.regulation, !!config.uniformPool, rng);
+    let set = getSetForSpecies(defender, config.regulation, rng);
+    let move = moveList[Math.floor(rng() * moveList.length)];
+    const effectOf = (d: SpeciesDef, st: SetDef, mv: MoveDef) =>
+      getEffectiveMultiplier(mv.type, d.types, {
+        ability: st.ability,
+        item: st.item,
+        moveName: mv.id,
+        layer: config.layer,
+      });
+    let eff = effectOf(defender, set, move);
+    // Hard: mostly ×4, ×¼, ×0 or results an ability/item changes.
+    if (config.difficulty === 'hard') {
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const tricky =
+          eff.multiplier === 0 ||
+          eff.multiplier === 0.25 ||
+          eff.multiplier === 4 ||
+          eff.multiplier !== getTypeOnlyMultiplier(move.type, defender.types, move.id);
+        if (tricky || rng() < 0.15) break;
+        defender = pickSpecies(pool, config.regulation, !!config.uniformPool, rng);
+        set = getSetForSpecies(defender, config.regulation, rng);
+        move = moveList[Math.floor(rng() * moveList.length)];
+        eff = effectOf(defender, set, move);
+      }
+    }
 
     let partner: SpeciesDef | undefined;
     let partnerSet: SetDef | undefined;
@@ -539,7 +591,7 @@ export function generateTypeBlitzBatch(
         rng,
         new Set([defender.id])
       );
-      partnerSet = getSetForSpecies(partner, rng);
+      partnerSet = getSetForSpecies(partner, config.regulation, rng);
       partnerEff = getEffectiveMultiplier(move.type, partner.types, {
         ability: partnerSet.ability,
         item: partnerSet.item,
@@ -574,13 +626,12 @@ export function generateMetaDuelBatch(
   count: number
 ): MetaDuelQuestion[] {
   const rng = createRng(`${config.seed}:meta-duel`);
-  const pool = getPool(config.regulation, { newArrivalsOnly: config.newArrivalsOnly });
-  const [minGap, maxGap] =
-    config.difficulty === 'easy'
-      ? [6, 40]
-      : config.difficulty === 'standard'
-      ? [2, 12]
-      : [0.3, 4.5];
+  // Only Pokémon with published usage (≥ 0.3 %) can be compared.
+  const withUsage = (list: SpeciesDef[]) =>
+    list.filter((s) => (getUsage(s, config.regulation) ?? 0) >= 0.3);
+  const arrivals = withUsage(getPool(config.regulation, { newArrivalsOnly: config.newArrivalsOnly }));
+  const pool = arrivals.length >= 4 ? arrivals : withUsage(getPool(config.regulation));
+  const [minGap, maxGap] = META_DUEL_GAP[config.difficulty];
 
   const questions: MetaDuelQuestion[] = [];
   const used = new Set<string>();
@@ -593,8 +644,8 @@ export function generateMetaDuelBatch(
       const pk = [left.id, right.id].sort().join('::');
       if (used.has(pk) && attempt < 25) continue;
 
-      const lu = left.usage[config.regulation] || 1;
-      const ru = right.usage[config.regulation] || 1;
+      const lu = getUsage(left, config.regulation) ?? 0;
+      const ru = getUsage(right, config.regulation) ?? 0;
       const diff = Math.abs(lu - ru);
       if (diff < 0.2 && attempt < 30) continue;
 

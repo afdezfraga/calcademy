@@ -63,19 +63,31 @@ export type StatDuelMetric =
   | 'megaGain';
 
 export type NatureName =
-  | 'Serious'
-  | 'Adamant'
-  | 'Jolly'
-  | 'Modest'
-  | 'Timid'
-  | 'Bold'
-  | 'Calm'
-  | 'Impish'
-  | 'Careful'
+  | 'Hardy'
+  | 'Lonely'
   | 'Brave'
-  | 'Quiet'
+  | 'Adamant'
+  | 'Naughty'
+  | 'Bold'
+  | 'Docile'
   | 'Relaxed'
-  | 'Sassy';
+  | 'Impish'
+  | 'Lax'
+  | 'Timid'
+  | 'Hasty'
+  | 'Serious'
+  | 'Jolly'
+  | 'Naive'
+  | 'Modest'
+  | 'Mild'
+  | 'Quiet'
+  | 'Bashful'
+  | 'Rash'
+  | 'Calm'
+  | 'Gentle'
+  | 'Sassy'
+  | 'Careful'
+  | 'Quirky';
 
 export interface StatPoints {
   hp: number;
@@ -105,12 +117,14 @@ export interface SpeciesDef {
   addedIn: RegulationId;
   isMega?: boolean;
   baseSpeciesId?: string;
-  usage: Record<RegulationId, number>; // 0..100 (%)
+  nameEs?: string; // official Spanish name when it differs from the English one
+  usage: Partial<Record<RegulationId, number>>; // Smogon usage, 0..100 (%); absent = no published data
 }
 
 export interface SetDef {
   id: string;
   speciesId: string;
+  regulation?: RegulationId | 'fallback'; // usage month it comes from, or a curated fallback
   weight: number;
   item: string;
   ability: string;
@@ -138,6 +152,7 @@ export interface RegulationMeta {
   highlightEs: string;
   smogonCutoff: number;
   smogonMonth: string;
+  usageSource: RegulationId; // regulation whose published usage stands in (M-D: M-C until January)
 }
 
 export interface FieldModifiers {
