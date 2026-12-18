@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0A0E1A"/>
+  <!-- Outer HP ring forming a C (gap on the right) -->
+  <path
+    d="M 46.8 17.2 A 21 21 0 1 0 46.8 46.8"
+    stroke="#3FD2FF"
+    stroke-width="8"
+    stroke-linecap="round"
+  />
+  <!-- Drained damage-range arc segment at top-right -->
+  <path
+    d="M 35.8 11.4 A 21 21 0 0 1 46.8 17.2"
+    stroke="#FFCC33"
+    stroke-width="8"
+    stroke-linecap="round"
+  />
+</svg>
